@@ -1,0 +1,492 @@
+const SUPABASE_URL = 'https://moddducowznbmbsztekm.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_6Kyc5VZaYoQUZveLRYhGzQ_reZqK7SW';
+
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => {
+  const n = document.createElement(tag);
+  if (text != null) n.textContent = text;
+  if (cls) n.className = cls;
+  return n;
+};
+const money = c => 'NPR ' + (c / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const shortMoney = c => 'NPR ' + Math.round(c / 100).toLocaleString('en-IN');
+const today = () => new Date().toLocaleDateString('en-CA');
+const ok = ({ data, error }) => { if (error) throw error; return data; };
+
+let toastTimer;
+const msg = text => {
+  if ($('expDlg').open) { $('experr').textContent = text || ''; return; }
+  $('msg').textContent = text || '';
+  clearTimeout(toastTimer);
+  if (text) toastTimer = setTimeout(() => { $('msg').textContent = ''; }, 3500);
+};
+
+const hash = new URLSearchParams(location.hash.slice(1));
+if (hash.get('type') === 'recovery') sessionStorage.setItem('recovery', '1');
+let recovering = !!sessionStorage.getItem('recovery');
+
+let db, me, gid, editing, requestId, splitMode = 'equal', activeFilter = '', groups = [], members = [], items = [], loadSeq = 0;
+
+// Scroll detection for dynamic FAB collapsing
+let lastScrollY = window.scrollY;
+window.addEventListener('scroll', () => {
+  const fab = $('fab');
+  if (!fab || fab.hidden) return;
+  if (window.scrollY > lastScrollY && window.scrollY > 80) {
+    fab.classList.remove('expanded');
+    fab.classList.add('collapsed');
+  } else {
+    fab.classList.remove('collapsed');
+    fab.classList.add('expanded');
+  }
+  lastScrollY = window.scrollY;
+}, { passive: true });
+
+async function run(btn, fn) {
+  if (btn?.disabled) return;
+  if (btn) btn.disabled = true;
+  msg('');
+  $('loading').hidden = false;
+  try { await fn(); }
+  catch (e) { msg(e.message || 'Network error. Try again.'); }
+  finally {
+    if (btn) btn.disabled = false;
+    $('loading').hidden = true;
+  }
+}
+
+const onSubmit = (id, fn) => $(id).onsubmit = e => {
+  e.preventDefault();
+  run(e.target.querySelector('button:not([type="button"])'), fn);
+};
+
+const show = view => {
+  ['auth', 'reset', 'app'].forEach(v => $(v).hidden = v !== view);
+  $('topControls').hidden = view !== 'app' || !gid;
+  $('loading').hidden = true;
+  $('fab').hidden = view !== 'app' || !gid;
+};
+
+const checkPassword = p => {
+  if (p.length < 8 || !/[a-z]/i.test(p) || !/\d/.test(p)) throw Error('Use 8+ characters with a letter and a number.');
+};
+
+const redirect = location.origin + location.pathname;
+const name = id => members.find(m => m.user_id === id)?.name || 'Member';
+const shortName = id => id === me ? 'You' : name(id);
+
+function route(session) {
+  if (recovering && session) return show('reset');
+  if (!session) {
+    me = gid = null;
+    groups = []; members = []; items = [];
+    ['log', 'groupsGrid', 'memberStrip', 'suggest'].forEach(i => $(i).replaceChildren());
+    $('expDlg').close();
+    return show('auth');
+  }
+  if (me === session.user.id) return;
+  me = session.user.id;
+  show('app');
+  run(null, () => loadGroups());
+}
+
+async function loadGroups(pick) {
+  groups = ok(await db.from('groups').select('*').order('created_at'));
+  gid = pick || localStorage.getItem('group');
+
+  if (gid && !groups.some(g => g.id === gid)) {
+    gid = null;
+  }
+
+  if (!gid) {
+    renderGroupsHub();
+  } else {
+    await loadGroup();
+  }
+}
+
+function renderGroupsHub() {
+  gid = null;
+  localStorage.removeItem('group');
+  show('app');
+  $('topControls').hidden = true;
+  $('fab').hidden = true;
+  $('viewGroupsHub').hidden = false;
+  $('viewActiveGroup').hidden = true;
+
+  $('groupsListEmpty').hidden = groups.length > 0;
+  $('groupsGrid').replaceChildren(...groups.map(g => {
+    const card = el('div', null, 'group-card');
+    const top = el('div', null, 'group-card-top');
+    top.append(el('h3', g.name), el('p', `Invite code: ${g.code}`, 'group-card-meta'));
+
+    const bottom = el('div', null, 'group-card-bottom');
+    bottom.append(el('span', 'View group →', 'mini-settle'));
+    card.append(top, bottom);
+    card.onclick = () => {
+      gid = g.id;
+      run(null, loadGroup);
+    };
+    return card;
+  }));
+}
+
+async function loadGroup() {
+  const seq = ++loadSeq, group = gid;
+  if (!group) return renderGroupsHub();
+
+  localStorage.setItem('group', group);
+  const curGroup = groups.find(g => g.id === group);
+  if (curGroup) {
+    $('activeGroupName').textContent = curGroup.name;
+    $('copy').textContent = `Code: ${curGroup.code}`;
+  }
+
+  const people = ok(await db.from('members').select('user_id,name').eq('group_id', group).order('created_at'));
+  const rows = [];
+  for (let i = 0; ; i += 1000) {
+    const page = ok(await db.from('expenses').select('*').eq('group_id', group).is('deleted_at', null)
+      .order('spent_on', { ascending: false }).order('created_at', { ascending: false }).order('id').range(i, i + 999));
+    rows.push(...page);
+    if (page.length < 1000) break;
+  }
+  if (seq !== loadSeq || group !== gid) return;
+  members = people;
+  items = rows;
+
+  $('viewGroupsHub').hidden = true;
+  $('viewActiveGroup').hidden = false;
+  $('topControls').hidden = false;
+  $('fab').hidden = false;
+  render();
+}
+
+function balances() {
+  const b = Object.fromEntries(members.map(m => [m.user_id, 0]));
+  for (const x of items) {
+    b[x.paid_by] += x.amount;
+    for (const [u, c] of Object.entries(x.shares)) b[u] -= c;
+  }
+  return b;
+}
+
+const status = c => c > 0 ? 'Gets back ' + money(c) : c < 0 ? 'You owe ' + money(-c) : 'Settled';
+const tone = c => c > 0 ? 'good' : c < 0 ? 'bad' : 'mute';
+
+function buildPlan(b) {
+  const owe = [], due = [], plan = [];
+  for (const [u, c] of Object.entries(b)) {
+    if (c < 0) owe.push([u, -c]);
+    if (c > 0) due.push([u, c]);
+  }
+  while (owe.length && due.length) {
+    const from = owe[0], to = due[0], amount = Math.min(from[1], to[1]);
+    plan.push({ from: from[0], to: to[0], amount });
+    from[1] -= amount;
+    to[1] -= amount;
+    if (!from[1]) owe.shift();
+    if (!to[1]) due.shift();
+  }
+  return plan;
+}
+
+function render() {
+  const b = balances();
+  const totalExp = items.filter(x => x.kind === 'expense').reduce((s, x) => s + x.amount, 0);
+  $('total').textContent = money(totalExp);
+  const myBal = b[me] || 0;
+  $('mine').textContent = status(myBal);
+  $('mine').className = 'balance-pill ' + tone(myBal);
+
+  $('memberStrip').replaceChildren(...members.map(m => {
+    const bal = b[m.user_id] || 0;
+    const chip = el('div', null, 'member-chip');
+    chip.append(
+      el('div', m.name.charAt(0).toUpperCase(), 'avatar'),
+      el('span', shortName(m.user_id), 'm-name'),
+      el('span', (bal >= 0 ? '+ ' : '- ') + shortMoney(Math.abs(bal)), 'm-bal ' + tone(bal))
+    );
+    return chip;
+  }));
+
+  const plan = buildPlan(b);
+  $('quickSettleWrap').hidden = !plan.length;
+  $('suggest').replaceChildren(...plan.map(p => {
+    const li = el('li');
+    const btn = el('button', 'Settle', 'mini-settle');
+    btn.type = 'button';
+    btn.onclick = () => openEntry(null, { kind: 'settlement', paid_by: p.from, amount: p.amount, shares: { [p.to]: p.amount } });
+    li.append(el('span', `${shortName(p.from)} pays ${shortName(p.to)} ${money(p.amount)}`), btn);
+    return li;
+  }));
+
+  $('settleBtn').onclick = () => {
+    const myPlan = plan.find(p => p.from === me) || plan[0];
+    if (myPlan) openEntry(null, { kind: 'settlement', paid_by: myPlan.from, amount: myPlan.amount, shares: { [myPlan.to]: myPlan.amount } });
+    else msg('Everyone is settled up.');
+  };
+
+  renderLog();
+}
+
+const clearedKey = () => `evenly_cleared_${gid}`;
+const getCleared = () => new Set(JSON.parse(localStorage.getItem(clearedKey()) || '[]'));
+const toggleCleared = (id, checked) => {
+  const set = getCleared();
+  checked ? set.add(id) : set.delete(id);
+  localStorage.setItem(clearedKey(), JSON.stringify([...set]));
+};
+
+function renderLog() {
+  const q = $('search').value.trim().toLowerCase();
+  const cleared = getCleared();
+  const list = items.filter(x =>
+    (!activeFilter || x.kind === activeFilter) &&
+    [name(x.paid_by), x.description, x.spent_on, ...Object.keys(x.shares).map(name)].join(' ').toLowerCase().includes(q)
+  );
+
+  $('log').replaceChildren(...list.map(x => {
+    const isCleared = cleared.has(x.id);
+    const li = el('li', null, 'tx-item' + (isCleared ? ' cleared' : ''));
+    const head = el('div', null, 'tx-head');
+
+    const check = el('input');
+    check.type = 'checkbox';
+    check.className = 'tx-check';
+    check.checked = isCleared;
+    check.title = 'Mark as cleared';
+    check.onclick = e => {
+      e.stopPropagation();
+      toggleCleared(x.id, check.checked);
+      li.classList.toggle('cleared', check.checked);
+    };
+
+    const leftWrap = el('div', null, 'tx-left-wrap');
+    const left = el('div');
+    const shareIds = Object.keys(x.shares);
+    const title = x.kind === 'settlement'
+      ? `Settlement: ${shortName(x.paid_by)} paid ${shortName(shareIds[0])}`
+      : (x.description || (shareIds.length === 1 ? `For ${name(shareIds[0])}` : 'Group expense'));
+    const sub = x.kind === 'settlement'
+      ? 'Payment recorded'
+      : `Paid by ${shortName(x.paid_by)} · ${shareIds.length === 1 ? 'Only ' + shortName(shareIds[0]) : 'Split by ' + shareIds.length}`;
+    left.append(el('div', title, 'tx-title'), el('div', sub, 'tx-sub'));
+    leftWrap.append(check, left);
+
+    const right = el('div', null, 'tx-right');
+    right.append(el('div', shortMoney(x.amount), 'tx-amt'), el('div', x.spent_on === today() ? 'Today' : x.spent_on, 'tx-date'));
+    head.append(leftWrap, right);
+
+    const details = el('div', null, 'tx-details');
+    details.hidden = true;
+    details.append(
+      el('div', `Exact amount: ${money(x.amount)}`),
+      el('div', `Shares: ${Object.entries(x.shares).map(([u, c]) => `${name(u)} (${money(c)})`).join(', ')}`)
+    );
+    const actions = el('div', null, 'tx-actions');
+    const edit = el('button', 'Edit');
+    edit.type = 'button';
+    edit.onclick = e => { e.stopPropagation(); openEntry(x); };
+    const del = el('button', 'Delete', 'del');
+    del.type = 'button';
+    del.onclick = e => {
+      e.stopPropagation();
+      if (confirm('Delete this entry?')) {
+        run(del, async () => {
+          ok(await db.rpc('delete_expense', { p_id: x.id, p_version: x.version }));
+          await loadGroup();
+        });
+      }
+    };
+    actions.append(edit, del);
+    details.append(actions);
+
+    head.onclick = () => { details.hidden = !details.hidden; };
+    li.append(head, details);
+    return li;
+  }));
+
+  if (!list.length) {
+    $('log').append(el('li', items.length ? 'No matching entries.' : 'No expenses yet. Tap + Add expense below.', 'mute'));
+  }
+}
+
+function setSplitMode(mode, preselected) {
+  splitMode = mode;
+  const settle = $('kind').value === 'settlement';
+  $('splitModeWrap').hidden = settle;
+  $('modeEqual').classList.toggle('active', mode === 'equal');
+  $('modeSingle').classList.toggle('active', mode === 'single');
+  drawParts(preselected);
+}
+
+function drawParts(selected) {
+  const settle = $('kind').value === 'settlement';
+  const isSingle = settle || splitMode === 'single';
+  $('partsLabel').textContent = settle ? 'Paid to' : (isSingle ? 'Who was this expense for?' : 'Split equally between');
+  const sel = selected || (isSingle ? [] : members.map(m => m.user_id));
+
+  $('parts').replaceChildren(...members.map(m => {
+    const label = el('label');
+    const input = el('input');
+    input.type = isSingle ? 'radio' : 'checkbox';
+    input.name = 'part';
+    input.value = m.user_id;
+    input.checked = sel.includes(m.user_id);
+    label.append(input, m.name + (m.user_id === me ? ' (You)' : ''));
+    return label;
+  }));
+}
+
+function openEntry(entry, preset) {
+  editing = entry;
+  requestId = crypto.randomUUID();
+  const x = entry || preset || {};
+  $('expTitle').textContent = entry ? 'Edit entry' : 'Add expense';
+  $('kind').value = x.kind || 'expense';
+  $('amount').value = x.amount ? (x.amount / 100).toFixed(2) : '';
+  $('desc').value = x.description || '';
+  $('payer').replaceChildren(...members.map(m => new Option(m.name + (m.user_id === me ? ' (You)' : ''), m.user_id)));
+  $('payer').value = x.paid_by || me;
+  $('date').value = x.spent_on || today();
+
+  const shareKeys = x.shares ? Object.keys(x.shares) : null;
+  const detectedMode = (shareKeys && shareKeys.length === 1 && $('kind').value === 'expense') ? 'single' : 'equal';
+  setSplitMode(detectedMode, shareKeys || members.map(m => m.user_id));
+  $('experr').textContent = '';
+  $('expDlg').showModal();
+}
+
+async function saveEntry() {
+  const raw = $('amount').value.trim();
+  const amount = /^\d{1,9}(\.\d{1,2})?$/.test(raw) ? Math.round(Number(raw) * 100) : 0;
+  if (!amount) throw Error('Enter an amount above 0 with at most 2 decimals.');
+  const ids = [...document.querySelectorAll('#parts input:checked')].map(i => i.value).sort();
+  if (!ids.length) throw Error('Select at least one person.');
+  if ($('kind').value === 'settlement' && ids[0] === $('payer').value) throw Error('Payer and recipient must differ.');
+
+  const base = Math.floor(amount / ids.length), extra = amount % ids.length;
+  ok(await db.rpc('save_expense', {
+    p_group: gid,
+    p_id: editing?.id ?? null,
+    p_version: editing?.version ?? null,
+    p_request: requestId,
+    p_kind: $('kind').value,
+    p_description: $('desc').value.trim(),
+    p_amount: amount,
+    p_paid_by: $('payer').value,
+    p_shares: Object.fromEntries(ids.map((id, i) => [id, base + (i < extra ? 1 : 0)])),
+    p_date: $('date').value
+  }));
+  $('expDlg').close();
+  await loadGroup();
+}
+
+function init() {
+  if (!window.supabase || SUPABASE_URL.startsWith('YOUR_')) {
+    $('loading').hidden = true;
+    return msg('Could not load Supabase. Check your connection.');
+  }
+  db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  if (hash.get('error_description')) msg(hash.get('error_description'));
+
+  onSubmit('auth', async () => {
+    ok(await db.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value }));
+    $('password').value = '';
+  });
+  $('signup').onclick = e => run(e.target, async () => {
+    if (!$('email').reportValidity()) return;
+    checkPassword($('password').value);
+    const data = ok(await db.auth.signUp({ email: $('email').value.trim(), password: $('password').value, options: { emailRedirectTo: redirect } }));
+    if (!data.session) msg('Check your email to confirm your account.');
+  });
+  $('forgot').onclick = e => run(e.target, async () => {
+    if (!$('email').reportValidity()) return;
+    ok(await db.auth.resetPasswordForEmail($('email').value.trim(), { redirectTo: redirect }));
+    msg('If that account exists, a reset link has been emailed.');
+  });
+  onSubmit('reset', async () => {
+    const p = $('newpass').value;
+    checkPassword(p);
+    if (p !== $('newpass2').value) throw Error('Passwords do not match.');
+    ok(await db.auth.updateUser({ password: p }));
+    recovering = false;
+    sessionStorage.removeItem('recovery');
+    $('reset').reset();
+    route(ok(await db.auth.getSession()).session);
+    msg('Password updated.');
+  });
+  $('logout').onclick = e => run(e.target, async () => {
+    recovering = false;
+    sessionStorage.removeItem('recovery');
+    ok(await db.auth.signOut());
+  });
+
+  $('hubOpenCreate').onclick = () => {
+    $('groupActionsPanel').hidden = false;
+    $('gname').focus();
+  };
+  $('hubOpenJoin').onclick = () => {
+    $('groupActionsPanel').hidden = false;
+    $('code').focus();
+  };
+  document.querySelectorAll('.cancel-panel').forEach(btn => {
+    btn.onclick = () => { $('groupActionsPanel').hidden = true; };
+  });
+
+  const handleCreate = async () => {
+    const id = ok(await db.rpc('create_group', { p_name: $('gname').value.trim(), p_display: $('dname').value.trim() }));
+    $('createForm').reset();
+    $('groupActionsPanel').hidden = true;
+    await loadGroups(id);
+  };
+  const handleJoin = async () => {
+    const id = ok(await db.rpc('join_group', { p_code: $('code').value.trim(), p_display: $('jname').value.trim() }));
+    $('joinForm').reset();
+    $('groupActionsPanel').hidden = true;
+    await loadGroups(id);
+  };
+
+  onSubmit('createForm', handleCreate);
+  onSubmit('joinForm', handleJoin);
+  onSubmit('expForm', saveEntry);
+
+  $('backToGroups').onclick = () => {
+    renderGroupsHub();
+  };
+
+  $('copy').onclick = e => run(e.target, async () => {
+    const curGroup = groups.find(g => g.id === gid);
+    if (!curGroup) return;
+    await navigator.clipboard.writeText(curGroup.code);
+    msg('Invite code copied: ' + curGroup.code);
+  });
+
+  $('fab').onclick = () => openEntry();
+  $('cancel').onclick = () => $('expDlg').close();
+  $('kind').onchange = () => setSplitMode($('kind').value === 'expense' ? 'equal' : 'single');
+  $('modeEqual').onclick = () => setSplitMode('equal', members.map(m => m.user_id));
+  $('modeSingle').onclick = () => setSplitMode('single', members.find(m => m.user_id !== $('payer').value)?.user_id ? [members.find(m => m.user_id !== $('payer').value).user_id] : []);
+  $('search').oninput = renderLog;
+
+  document.querySelectorAll('.chip').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+      btn.classList.add('active');
+      activeFilter = btn.dataset.filter;
+      renderLog();
+    };
+  });
+
+  window.addEventListener('focus', () => {
+    if (me && gid && !$('expDlg').open) run(null, loadGroup);
+  });
+  db.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      recovering = true;
+      sessionStorage.setItem('recovery', '1');
+    }
+    setTimeout(() => route(session));
+  });
+}
+init();

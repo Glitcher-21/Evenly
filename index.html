@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Evenly — Group Expense Splitting</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+  <!-- Top Navigation Bar -->
+  <header class="topbar">
+    <div class="brand-wrap">
+      <!-- Custom Geometric E Logo -->
+      <svg class="logo-svg" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect width="32" height="32" rx="8" fill="#1D4D44"/>
+        <path d="M9 8H23V11H12V14.5H20.5V17.5H12V21H23V24H9V8Z" fill="#FFFFFF"/>
+        <circle cx="21" cy="16" r="2.5" fill="#C27D2E"/>
+      </svg>
+      <h1 class="brand">Evenly</h1>
+    </div>
+    
+    <div id="topControls" class="top-controls" hidden>
+      <button id="backToGroups" class="btn-back" type="button">← Back to Groups</button>
+      <div class="group-info-pill">
+        <span id="activeGroupName" class="active-g-name">Group</span>
+        <button id="copy" class="pill-btn" type="button" title="Copy invite code">Code: ---</button>
+      </div>
+      <button id="logout" class="btn-logout" type="button" title="Log out">Log out ↪</button>
+    </div>
+  </header>
+
+  <main id="mainContainer">
+    <p id="loading" class="status" role="status">Loading…</p>
+    <p id="msg" class="toast" role="alert"></p>
+
+    <!-- Auth View -->
+    <form id="auth" class="card stack narrow-center" hidden>
+      <h2>Welcome to Evenly</h2>
+      <p class="mute">Split group expenses and settle up with anyone, instantly.</p>
+      <input id="email" type="email" placeholder="Email address" autocomplete="email" required>
+      <input id="password" type="password" placeholder="Password" autocomplete="current-password">
+      <button class="btn-primary">Log in</button>
+      <div class="row gap">
+        <button type="button" id="signup" class="btn-ghost flex1">Create account</button>
+        <button type="button" id="forgot" class="btn-ghost flex1">Forgot password?</button>
+      </div>
+      <small class="mute">Passwords must be 8+ characters with a letter and a number.</small>
+    </form>
+
+    <!-- Reset Password View -->
+    <form id="reset" class="card stack narrow-center" hidden>
+      <h2>Set a new password</h2>
+      <input id="newpass" type="password" placeholder="New password" autocomplete="new-password" required>
+      <input id="newpass2" type="password" placeholder="Confirm password" autocomplete="new-password" required>
+      <button class="btn-primary">Update password</button>
+    </form>
+
+    <!-- App Shell -->
+    <div id="app" hidden>
+      
+      <!-- 1. Groups Directory / Dashboard First View -->
+      <div id="viewGroupsHub" class="stack">
+        <div class="hub-header">
+          <div>
+            <h2>My Groups</h2>
+            <p class="mute">Select a group or create a new one</p>
+          </div>
+          <div class="hub-actions">
+            <button id="hubOpenCreate" class="btn-primary-outline" type="button">＋ Create Group</button>
+            <button id="hubOpenJoin" class="btn-amber-outline" type="button">→ Join with Code</button>
+          </div>
+        </div>
+
+        <!-- Quick Create / Join Drawer/Section -->
+        <div id="groupActionsPanel" class="group-actions-grid" hidden>
+          <div class="card stack">
+            <h3>Create a new group</h3>
+            <form id="createForm" class="stack">
+              <input id="gname" placeholder="Group name (e.g., Weekend Trip)" maxlength="60" required>
+              <input id="dname" placeholder="Your display name (e.g., Ayush)" maxlength="40" required>
+              <div class="row gap">
+                <button class="btn-primary flex1">Create Group</button>
+                <button type="button" class="btn-ghost cancel-panel">Cancel</button>
+              </div>
+            </form>
+          </div>
+          <div class="card stack">
+            <h3>Join an existing group</h3>
+            <form id="joinForm" class="stack">
+              <input id="code" placeholder="Invite code (e.g., TRIP-889)" required>
+              <input id="jname" placeholder="Your display name" maxlength="40" required>
+              <div class="row gap">
+                <button class="btn-amber flex1">Join Group</button>
+                <button type="button" class="btn-ghost cancel-panel">Cancel</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div id="groupsListEmpty" class="card text-center" hidden>
+          <p class="mute">You are not in any groups yet. Create or join one above to get started!</p>
+        </div>
+
+        <div id="groupsGrid" class="groups-grid"></div>
+      </div>
+
+      <!-- 2. Single Group Inside View -->
+      <div id="viewActiveGroup" class="group-dashboard" hidden>
+        <!-- Left / Sidebar Column (Desktop) -->
+        <div class="group-sidebar">
+          <div class="summary-card">
+            <div class="summary-row">
+              <span class="mute">Total group expenses</span>
+              <strong id="total">NPR 0.00</strong>
+            </div>
+            <div class="summary-row">
+              <span class="mute">Your balance</span>
+              <span id="mine" class="balance-pill">Settled</span>
+            </div>
+            <button id="settleBtn" class="btn-amber full" type="button">Settle up</button>
+          </div>
+
+          <section id="quickSettleWrap" class="card-section" hidden>
+            <h3>Quick Settle</h3>
+            <ul id="suggest" class="clean-list"></ul>
+          </section>
+
+          <section class="card-section">
+            <h3>Members</h3>
+            <div id="memberStrip" class="member-grid"></div>
+          </section>
+        </div>
+
+        <!-- Right / Main Content Column (Desktop) -->
+        <div class="group-main">
+          <div class="card">
+            <div class="log-header">
+              <div class="row gap flex-wrap">
+                <h3>Expenses</h3>
+                <div class="filter-pills" role="tablist">
+                  <button type="button" class="chip active" data-filter="">All</button>
+                  <button type="button" class="chip" data-filter="expense">Expenses</button>
+                  <button type="button" class="chip" data-filter="settlement">Settlements</button>
+                </div>
+              </div>
+              <input id="search" class="search-input" type="search" placeholder="Search expenses…">
+            </div>
+            <ul id="log" class="tx-list"></ul>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- Scroll-Adaptive Floating Action Button -->
+  <button id="fab" class="fab expanded" type="button" hidden>
+    <span class="fab-icon">＋</span>
+    <span class="fab-text">Add expense</span>
+  </button>
+</div>
+
+<!-- Add / Edit Expense Dialog -->
+<dialog id="expDlg">
+  <form id="expForm" class="stack">
+    <div class="row between">
+      <h3 id="expTitle">Add expense</h3>
+      <button type="button" id="cancel" class="close-btn" aria-label="Close">✕</button>
+    </div>
+
+    <select id="kind" aria-label="Entry type">
+      <option value="expense">Expense</option>
+      <option value="settlement">Settlement payment</option>
+    </select>
+
+    <input id="amount" inputmode="decimal" placeholder="Amount (NPR)" required>
+    <input id="desc" placeholder="What was it for? (e.g., Ram's pen, Lunch)" maxlength="200">
+
+    <div class="two-col">
+      <label class="field">
+        <span>Paid by</span>
+        <select id="payer"></select>
+      </label>
+      <label class="field">
+        <span>Date</span>
+        <input id="date" type="date" required>
+      </label>
+    </div>
+
+    <!-- Split Mode Toggles -->
+    <div id="splitModeWrap" class="mode-toggle">
+      <button type="button" id="modeEqual" class="mode-btn active">Split equally</button>
+      <button type="button" id="modeSingle" class="mode-btn">Single person</button>
+    </div>
+
+    <fieldset class="parts-box">
+      <legend id="partsLabel">Split equally between</legend>
+      <div id="parts" class="parts-grid"></div>
+    </fieldset>
+
+    <p id="experr" class="bad-text" role="alert"></p>
+    <button class="btn-primary full" id="save">Save entry</button>
+  </form>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="app.js"></script>
+</body>
+</html>
