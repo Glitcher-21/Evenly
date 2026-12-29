@@ -3,162 +3,211 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Evenly — Group Expense Splitting</title>
+<meta name="theme-color" content="#004440">
+<title>Evenly</title>
+<link rel="icon" type="image/png" href="logo.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="shell">
-  <!-- Top Navigation Bar -->
+  <!-- Top Bar -->
   <header class="topbar">
-    <div class="brand-wrap">
-      <!-- Custom Geometric E Logo -->
-      <svg class="logo-svg" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect width="32" height="32" rx="8" fill="#1D4D44"/>
-        <path d="M9 8H23V11H12V14.5H20.5V17.5H12V21H23V24H9V8Z" fill="#FFFFFF"/>
-        <circle cx="21" cy="16" r="2.5" fill="#C27D2E"/>
+    <div class="brand-wrap" id="brandHome" role="button" tabindex="0" title="Go to Groups">
+      <svg class="logo-svg" viewBox="0 0 64 64" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+        <rect width="64" height="64" rx="14" fill="#84D454" stroke="#111311" stroke-width="7"/>
+        <path fill="#111311" fill-rule="evenodd" d="M21 15h24v7.5h-2.5v-4.2H35v12.8h4.2v-2.4h2.5v8h-2.5v-2.4H35v12.8h7.5v-4.2H45V49H21v-3.3h2.8V18.3H21V15zm7 3.3v11.1l4.8 2.4-4.8 2.2v11.3h3.2V18.3H28z"/>
       </svg>
       <h1 class="brand">Evenly</h1>
     </div>
-    
-    <div id="topControls" class="top-controls" hidden>
-      <button id="backToGroups" class="btn-back" type="button">← Back to Groups</button>
-      <div class="group-info-pill">
-        <span id="activeGroupName" class="active-g-name">Group</span>
-        <button id="copy" class="pill-btn" type="button" title="Copy invite code">Code: ---</button>
+
+    <div class="top-right">
+      <div id="topGroupPill" class="pill-bar" hidden>
+        <button id="toggleSearch" class="pill-ico" type="button" title="Search" aria-label="Search">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </button>
+        <button id="copy" class="pill-ico" type="button" title="Copy invite code" aria-label="Copy invite code">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+        </button>
       </div>
-      <button id="logout" class="btn-logout" type="button" title="Log out">Log out ↪</button>
+      <div class="pill-bar">
+        <button id="logout" class="logout-pill" type="button" hidden>Log out</button>
+        <span id="userDot" class="avatar-dot" hidden aria-hidden="true"></span>
+      </div>
     </div>
   </header>
 
-  <main id="mainContainer">
+  <main>
     <p id="loading" class="status" role="status">Loading…</p>
     <p id="msg" class="toast" role="alert"></p>
 
     <!-- Auth View -->
-    <form id="auth" class="card stack narrow-center" hidden>
+    <form id="auth" class="surface-card stack narrow" hidden>
       <h2>Welcome to Evenly</h2>
-      <p class="mute">Split group expenses and settle up with anyone, instantly.</p>
+      <p class="mute">Split group expenses cleanly and settle up fast.</p>
       <input id="email" type="email" placeholder="Email address" autocomplete="email" required>
       <input id="password" type="password" placeholder="Password" autocomplete="current-password">
-      <button class="btn-primary">Log in</button>
+      <button class="btn-teal full">Log in</button>
       <div class="row gap">
-        <button type="button" id="signup" class="btn-ghost flex1">Create account</button>
-        <button type="button" id="forgot" class="btn-ghost flex1">Forgot password?</button>
+        <button type="button" id="signup" class="btn-soft flex1">Create account</button>
+        <button type="button" id="forgot" class="btn-soft flex1">Forgot password?</button>
       </div>
-      <small class="mute">Passwords must be 8+ characters with a letter and a number.</small>
+      <small class="mute">New passwords need 8+ characters with a letter and a number.</small>
     </form>
 
     <!-- Reset Password View -->
-    <form id="reset" class="card stack narrow-center" hidden>
+    <form id="reset" class="surface-card stack narrow" hidden>
       <h2>Set a new password</h2>
       <input id="newpass" type="password" placeholder="New password" autocomplete="new-password" required>
       <input id="newpass2" type="password" placeholder="Confirm password" autocomplete="new-password" required>
-      <button class="btn-primary">Update password</button>
+      <button class="btn-teal full">Update password</button>
     </form>
 
-    <!-- App Shell -->
+    <!-- App -->
     <div id="app" hidden>
-      
-      <!-- 1. Groups Directory / Dashboard First View -->
-      <div id="viewGroupsHub" class="stack">
-        <div class="hub-header">
+      <!-- 1. Groups Hub -->
+      <section id="viewGroupsHub" class="stack">
+        <div class="hub-top">
           <div>
-            <h2>My Groups</h2>
-            <p class="mute">Select a group or create a new one</p>
+            <h2 class="page-title">My Groups</h2>
+            <p class="mute">Pick a group or start a new one</p>
           </div>
-          <div class="hub-actions">
-            <button id="hubOpenCreate" class="btn-primary-outline" type="button">＋ Create Group</button>
-            <button id="hubOpenJoin" class="btn-amber-outline" type="button">→ Join with Code</button>
-          </div>
-        </div>
-
-        <!-- Quick Create / Join Drawer/Section -->
-        <div id="groupActionsPanel" class="group-actions-grid" hidden>
-          <div class="card stack">
-            <h3>Create a new group</h3>
-            <form id="createForm" class="stack">
-              <input id="gname" placeholder="Group name (e.g., Weekend Trip)" maxlength="60" required>
-              <input id="dname" placeholder="Your display name (e.g., Ayush)" maxlength="40" required>
-              <div class="row gap">
-                <button class="btn-primary flex1">Create Group</button>
-                <button type="button" class="btn-ghost cancel-panel">Cancel</button>
-              </div>
-            </form>
-          </div>
-          <div class="card stack">
-            <h3>Join an existing group</h3>
-            <form id="joinForm" class="stack">
-              <input id="code" placeholder="Invite code (e.g., TRIP-889)" required>
-              <input id="jname" placeholder="Your display name" maxlength="40" required>
-              <div class="row gap">
-                <button class="btn-amber flex1">Join Group</button>
-                <button type="button" class="btn-ghost cancel-panel">Cancel</button>
-              </div>
-            </form>
+          <div class="row gap">
+            <button id="hubOpenCreate" class="btn-teal" type="button">＋ Create</button>
+            <button id="hubOpenJoin" class="btn-soft" type="button">Join code</button>
           </div>
         </div>
 
-        <div id="groupsListEmpty" class="card text-center" hidden>
-          <p class="mute">You are not in any groups yet. Create or join one above to get started!</p>
+        <div id="groupActionsPanel" class="actions-grid" hidden>
+          <form id="createForm" class="surface-card stack">
+            <h3>Create group</h3>
+            <input id="gname" placeholder="Group name (e.g., Weekend Trip)" maxlength="60" required>
+            <input id="dname" placeholder="Your name (e.g., Ayush)" maxlength="40" required>
+            <div class="row gap">
+              <button class="btn-teal flex1">Create</button>
+              <button type="button" class="btn-soft cancel-panel">Cancel</button>
+            </div>
+          </form>
+          <form id="joinForm" class="surface-card stack">
+            <h3>Join with invite code</h3>
+            <input id="code" placeholder="Invite code" required>
+            <input id="jname" placeholder="Your name" maxlength="40" required>
+            <div class="row gap">
+              <button class="btn-teal flex1">Join</button>
+              <button type="button" class="btn-soft cancel-panel">Cancel</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="groupsListEmpty" class="surface-card text-center" hidden>
+          <p class="mute">You're not in any groups yet. Tap <strong>＋ Create</strong> or <strong>Join code</strong> above.</p>
         </div>
 
         <div id="groupsGrid" class="groups-grid"></div>
-      </div>
+      </section>
 
-      <!-- 2. Single Group Inside View -->
-      <div id="viewActiveGroup" class="group-dashboard" hidden>
-        <!-- Left / Sidebar Column (Desktop) -->
-        <div class="group-sidebar">
-          <div class="summary-card">
-            <div class="summary-row">
-              <span class="mute">Total group expenses</span>
-              <strong id="total">NPR 0.00</strong>
+      <!-- 2. Active Group View -->
+      <section id="viewActiveGroup" class="dashboard-grid" hidden>
+        <!-- Left Column: Hero Balance + Quick Actions + Members -->
+        <div class="col-left">
+          <!-- Group Switcher Chips -->
+          <div id="groupChips" class="icon-strip" aria-label="Groups"></div>
+
+          <!-- Hero Card (N26 style) -->
+          <div class="hero-card">
+            <div class="hero-top">
+              <div>
+                <div id="activeGroupName" class="hero-label">Group</div>
+                <div id="total" class="hero-amount">NPR 0.00</div>
+                <div id="mine" class="hero-sub">Settled</div>
+              </div>
+              <button id="backToGroups" class="card-pill" type="button">← Groups</button>
             </div>
-            <div class="summary-row">
-              <span class="mute">Your balance</span>
-              <span id="mine" class="balance-pill">Settled</span>
-            </div>
-            <button id="settleBtn" class="btn-amber full" type="button">Settle up</button>
           </div>
 
-          <section id="quickSettleWrap" class="card-section" hidden>
-            <h3>Quick Settle</h3>
-            <ul id="suggest" class="clean-list"></ul>
-          </section>
+          <!-- 4 Circular Quick Actions -->
+          <div class="quick-actions">
+            <button id="qaAdd" class="qa-item" type="button">
+              <span class="qa-circle">＋</span>
+              <span class="qa-label">Add</span>
+            </button>
+            <button id="qaSettle" class="qa-item" type="button">
+              <span class="qa-circle">⇄</span>
+              <span class="qa-label">Settle</span>
+            </button>
+            <button id="qaMembers" class="qa-item" type="button">
+              <span class="qa-circle">👥</span>
+              <span class="qa-label">Members</span>
+            </button>
+            <button id="qaCopy" class="qa-item" type="button">
+              <span class="qa-circle">⋯</span>
+              <span class="qa-label">Invite</span>
+            </button>
+          </div>
 
-          <section class="card-section">
-            <h3>Members</h3>
+          <!-- Settle Plan Card -->
+          <div id="quickSettleWrap" class="surface-card stack-sm" hidden>
+            <div class="row between">
+              <h3 class="sec-h">Quick Settle</h3>
+              <span class="badge-green">Plan</span>
+            </div>
+            <ul id="suggest" class="clean-list"></ul>
+          </div>
+
+          <!-- Members Card -->
+          <div id="membersSection" class="surface-card stack-sm">
+            <h3 class="sec-h">Members</h3>
             <div id="memberStrip" class="member-grid"></div>
-          </section>
+          </div>
         </div>
 
-        <!-- Right / Main Content Column (Desktop) -->
-        <div class="group-main">
-          <div class="card">
-            <div class="log-header">
-              <div class="row gap flex-wrap">
-                <h3>Expenses</h3>
-                <div class="filter-pills" role="tablist">
-                  <button type="button" class="chip active" data-filter="">All</button>
-                  <button type="button" class="chip" data-filter="expense">Expenses</button>
-                  <button type="button" class="chip" data-filter="settlement">Settlements</button>
-                </div>
+        <!-- Right Column: Transactions Sheet -->
+        <div class="col-right">
+          <div class="tx-sheet">
+            <div class="row between tx-sheet-head">
+              <h2 class="sec-title">Transactions</h2>
+              <div class="filter-pills" role="tablist">
+                <button type="button" class="chip active" data-filter="">All</button>
+                <button type="button" class="chip" data-filter="expense">Expenses</button>
+                <button type="button" class="chip" data-filter="settlement">Settled</button>
               </div>
-              <input id="search" class="search-input" type="search" placeholder="Search expenses…">
             </div>
+
+            <div id="searchWrap" class="search-wrap" hidden>
+              <input id="search" type="search" placeholder="Search name, item, date…">
+            </div>
+
             <ul id="log" class="tx-list"></ul>
           </div>
         </div>
-      </div>
-
+      </section>
     </div>
   </main>
 
-  <!-- Scroll-Adaptive Floating Action Button -->
+  <!-- Scroll-Adaptive Floating Add Button -->
   <button id="fab" class="fab expanded" type="button" hidden>
     <span class="fab-icon">＋</span>
-    <span class="fab-text">Add expense</span>
+    <span class="fab-text">Add</span>
   </button>
+
+  <!-- Floating Bottom Pill Nav (Mobile) -->
+  <nav id="bottomNav" class="bottom-pill" hidden>
+    <button type="button" class="nav-btn active" data-nav="home">
+      <span class="nav-ico">⌂</span>
+      <span>Home</span>
+    </button>
+    <button type="button" class="nav-btn" data-nav="settle">
+      <span class="nav-ico">⇄</span>
+      <span>Settle</span>
+    </button>
+    <button type="button" class="nav-btn" data-nav="members">
+      <span class="nav-ico">👥</span>
+      <span>Members</span>
+    </button>
+    <button type="button" class="nav-btn" data-nav="groups">
+      <span class="nav-ico">⊞</span>
+      <span>Groups</span>
+    </button>
+  </nav>
 </div>
 
 <!-- Add / Edit Expense Dialog -->
@@ -188,7 +237,6 @@
       </label>
     </div>
 
-    <!-- Split Mode Toggles -->
     <div id="splitModeWrap" class="mode-toggle">
       <button type="button" id="modeEqual" class="mode-btn active">Split equally</button>
       <button type="button" id="modeSingle" class="mode-btn">Single person</button>
@@ -200,7 +248,7 @@
     </fieldset>
 
     <p id="experr" class="bad-text" role="alert"></p>
-    <button class="btn-primary full" id="save">Save entry</button>
+    <button class="btn-teal full" id="save">Save entry</button>
   </form>
 </dialog>
 
