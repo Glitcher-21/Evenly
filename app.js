@@ -27,7 +27,6 @@ let recovering = !!sessionStorage.getItem('recovery');
 
 let db, me, gid, editing, requestId, splitMode = 'equal', activeFilter = '', groups = [], members = [], items = [], loadSeq = 0;
 
-// Scroll-adaptive FAB
 let lastScrollY = window.scrollY;
 window.addEventListener('scroll', () => {
   const fab = $('fab');
@@ -60,11 +59,13 @@ const onSubmit = (id, fn) => $(id).onsubmit = e => {
 
 const show = view => {
   ['auth', 'reset', 'app'].forEach(v => $(v).hidden = v !== view);
-  $('logout').hidden = view === 'auth';
+  $('logoutBtn').hidden = view === 'auth';
   $('userDot').hidden = view !== 'app';
-  $('topGroupPill').hidden = view !== 'app' || !gid;
-  $('bottomNav').hidden = view !== 'app' || !gid;
-  $('fab').hidden = view !== 'app' || !gid;
+  const activeGroup = view === 'app' && !!gid;
+  $('topGroupPill').hidden = !activeGroup;
+  $('bottomNav').hidden = !activeGroup;
+  $('fab').hidden = !activeGroup;
+  $('codeFab').hidden = !activeGroup;
   $('loading').hidden = true;
 };
 
@@ -82,7 +83,7 @@ function route(session) {
     me = gid = null;
     groups = []; members = []; items = [];
     ['log', 'groupsGrid', 'groupChips', 'memberStrip', 'suggest'].forEach(i => $(i).replaceChildren());
-    $('expDlg').close();
+    ['expDlg', 'codeDlg', 'logoutDlg'].forEach(d => $(d).close());
     return show('auth');
   }
   if (me === session.user.id) return;
@@ -107,6 +108,7 @@ function renderGroupsHub() {
   $('topGroupPill').hidden = true;
   $('bottomNav').hidden = true;
   $('fab').hidden = true;
+  $('codeFab').hidden = true;
   $('viewGroupsHub').hidden = false;
   $('viewActiveGroup').hidden = true;
 
@@ -116,10 +118,7 @@ function renderGroupsHub() {
     const top = el('div');
     top.append(el('h3', g.name), el('p', `Invite code: ${g.code}`, 'mute'));
     card.append(top, el('span', 'Open group →', 'group-card-badge'));
-    card.onclick = () => {
-      gid = g.id;
-      run(null, loadGroup);
-    };
+    card.onclick = () => { gid = g.id; run(null, loadGroup); };
     return card;
   }));
 }
@@ -130,7 +129,11 @@ async function loadGroup() {
 
   localStorage.setItem('group', group);
   const curGroup = groups.find(g => g.id === group);
-  if (curGroup) $('activeGroupName').textContent = curGroup.name;
+  if (curGroup) {
+    $('activeGroupName').textContent = curGroup.name;
+    $('codeFabText').textContent = curGroup.code;
+    $('codeModalValue').textContent = curGroup.code;
+  }
 
   $('groupChips').replaceChildren(...groups.map(g => {
     const btn = el('button', g.name.charAt(0).toUpperCase(), 'g-tile' + (g.id === group ? ' active' : ''));
@@ -157,6 +160,7 @@ async function loadGroup() {
   $('topGroupPill').hidden = false;
   $('bottomNav').hidden = false;
   $('fab').hidden = false;
+  $('codeFab').hidden = false;
   render();
 }
 
@@ -170,7 +174,6 @@ function balances() {
 }
 
 const status = c => c > 0 ? 'Gets back ' + money(c) : c < 0 ? 'You owe ' + money(-c) : 'Current total · Settled';
-const tone = c => c > 0 ? 'good' : c < 0 ? 'bad' : '';
 
 function buildPlan(b) {
   const owe = [], due = [], plan = [];
@@ -195,7 +198,7 @@ function render() {
   $('total').textContent = money(totalExp);
   const myBal = b[me] || 0;
   $('mine').textContent = status(myBal);
-  $('mine').className = 'hero-sub ' + tone(myBal);
+  $('mine').className = 'hero-sub';
 
   $('memberStrip').replaceChildren(...members.map(m => {
     const bal = b[m.user_id] || 0;
@@ -203,7 +206,7 @@ function render() {
     chip.append(
       el('div', m.name.charAt(0).toUpperCase(), 'avatar'),
       el('span', shortName(m.user_id), 'm-name'),
-      el('span', (bal >= 0 ? '+' : '-') + shortMoney(Math.abs(bal)).replace('NPR ', ''), 'm-bal ' + tone(bal))
+      el('span', (bal >= 0 ? '+' : '-') + shortMoney(Math.abs(bal)).replace('NPR ', ''), 'm-bal')
     );
     return chip;
   }));
@@ -228,35 +231,63 @@ function render() {
   renderLog();
 }
 
-const clearedKey = () => `evenly_cleared_${gid}`;
-const getCleared = () => new Set(JSON.parse(localStorage.getItem(clearedKey()) || '[]'));
-const toggleCleared = (id, checked) => {
-  const set = getCleared();
-  checked ? set.add(id) : set.delete(id);
-  localStorage.setItem(clearedKey(), JSON.stringify([...set]));
-};
+const stateKey = () => `evenly_clear_state_${gid}`;
+function loadClearState() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(stateKey()) || '{}');
+    return { checked: new Set(raw.checked || []), unchecked: new Set(raw.unchecked || []) };
+  } catch {
+    return { checked: new Set(), unchecked: new Set() };
+  }
+}
+function saveClearState(st) {
+  localStorage.setItem(stateKey(), JSON.stringify({ checked: [...st.checked], unchecked: [...st.unchecked] }));
+}
+
+function getAutoClearedIds(list) {
+  const settlements = list.filter(x => x.kind === 'settlement');
+  if (!settlements.length) return new Set();
+  const latestSettleTime = Math.max(...settlements.map(s => new Date(s.created_at).getTime()));
+  const auto = new Set();
+  for (const x of list) {
+    if (x.kind !== 'settlement' && new Date(x.created_at).getTime() <= latestSettleTime) {
+      auto.add(x.id);
+    }
+  }
+  return auto;
+}
 
 function renderLog() {
   const q = $('search').value.trim().toLowerCase();
-  const cleared = getCleared();
+  const st = loadClearState();
+  const autoIds = getAutoClearedIds(items);
   const list = items.filter(x =>
     (!activeFilter || x.kind === activeFilter) &&
     [name(x.paid_by), x.description, x.spent_on, ...Object.keys(x.shares).map(name)].join(' ').toLowerCase().includes(q)
   );
 
   $('log').replaceChildren(...list.map(x => {
-    const isCleared = cleared.has(x.id);
-    const li = el('li', null, 'tx-item' + (isCleared ? ' cleared' : ''));
+    const isAuto = autoIds.has(x.id);
+    const isCleared = st.unchecked.has(x.id) ? false : (st.checked.has(x.id) || isAuto);
+
+    const li = el('li', null, 'tx-item' + (isCleared ? ' cleared' : '') + (isAuto ? ' auto-cleared' : ''));
     const head = el('div', null, 'tx-head');
 
     const check = el('input');
     check.type = 'checkbox';
     check.className = 'tx-check';
     check.checked = isCleared;
-    check.title = 'Mark as cleared';
+    check.title = isAuto ? 'Auto-cancelled by settlement (click to toggle)' : 'Mark as cleared';
     check.onclick = e => {
       e.stopPropagation();
-      toggleCleared(x.id, check.checked);
+      if (check.checked) {
+        st.checked.add(x.id);
+        st.unchecked.delete(x.id);
+      } else {
+        st.checked.delete(x.id);
+        st.unchecked.add(x.id);
+      }
+      saveClearState(st);
       li.classList.toggle('cleared', check.checked);
     };
 
@@ -270,14 +301,16 @@ function renderLog() {
       : `Paid by ${shortName(x.paid_by)} · ${shareIds.length === 1 ? 'Only ' + shortName(shareIds[0]) : 'Split ' + shareIds.length}`;
 
     const info = el('div');
-    info.append(el('div', title, 'tx-title'), el('div', sub, 'tx-sub'));
+    info.append(el('div', title, 'tx-title'), el('div', sub + (isAuto ? ' · Settled' : ''), 'tx-sub'));
 
     const leftWrap = el('div', null, 'tx-left-wrap');
     leftWrap.append(check, badge, info);
 
     const right = el('div', null, 'tx-right');
-    const amt = el('div', shortMoney(x.amount), 'tx-amt' + (x.kind === 'settlement' ? ' is-settle' : ''));
-    right.append(amt, el('div', x.spent_on === today() ? 'Today' : x.spent_on, 'tx-date'));
+    right.append(
+      el('div', shortMoney(x.amount), 'tx-amt' + (x.kind === 'settlement' ? ' is-settle' : '')),
+      el('div', x.spent_on === today() ? 'Today' : x.spent_on, 'tx-date')
+    );
     head.append(leftWrap, right);
 
     const details = el('div', null, 'tx-details');
@@ -385,6 +418,13 @@ async function saveEntry() {
   await loadGroup();
 }
 
+function openCodeModal() {
+  const curGroup = groups.find(g => g.id === gid);
+  if (!curGroup) return;
+  $('codeModalValue').textContent = curGroup.code;
+  $('codeDlg').showModal();
+}
+
 async function copyCode() {
   const curGroup = groups.find(g => g.id === gid);
   if (!curGroup) return;
@@ -393,6 +433,12 @@ async function copyCode() {
 }
 
 function init() {
+  $('themeToggle').onclick = () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem('theme', next);
+  };
+
   if (!window.supabase || SUPABASE_URL.startsWith('YOUR_')) {
     $('loading').hidden = true;
     return msg('Could not load Supabase. Check your connection.');
@@ -426,10 +472,26 @@ function init() {
     route(ok(await db.auth.getSession()).session);
     msg('Password updated.');
   });
-  $('logout').onclick = e => run(e.target, async () => {
+
+  // Logout confirmation modal
+  $('logoutBtn').onclick = () => $('logoutDlg').showModal();
+  $('closeLogoutDlg').onclick = () => $('logoutDlg').close();
+  $('cancelLogout').onclick = () => $('logoutDlg').close();
+  $('confirmLogout').onclick = e => run(e.target, async () => {
+    $('logoutDlg').close();
     recovering = false;
     sessionStorage.removeItem('recovery');
     ok(await db.auth.signOut());
+  });
+
+  // Code modal
+  $('codeFab').onclick = openCodeModal;
+  $('qaCopy').onclick = openCodeModal;
+  $('closeCodeDlg').onclick = () => $('codeDlg').close();
+  $('modalDoneBtn').onclick = () => $('codeDlg').close();
+  $('modalCopyBtn').onclick = e => run(e.target, async () => {
+    await copyCode();
+    $('codeDlg').close();
   });
 
   $('hubOpenCreate').onclick = () => { $('groupActionsPanel').hidden = false; $('gname').focus(); };
@@ -454,8 +516,6 @@ function init() {
 
   $('brandHome').onclick = () => { if (me) renderGroupsHub(); };
   $('backToGroups').onclick = () => renderGroupsHub();
-  $('copy').onclick = e => run(e.target, copyCode);
-  $('qaCopy').onclick = e => run(e.target, copyCode);
   $('toggleSearch').onclick = () => {
     $('searchWrap').hidden = !$('searchWrap').hidden;
     if (!$('searchWrap').hidden) $('search').focus();
@@ -494,7 +554,7 @@ function init() {
   });
 
   window.addEventListener('focus', () => {
-    if (me && gid && !$('expDlg').open) run(null, loadGroup);
+    if (me && gid && !['expDlg', 'codeDlg', 'logoutDlg'].some(d => $(d).open)) run(null, loadGroup);
   });
   db.auth.onAuthStateChange((event, session) => {
     if (event === 'PASSWORD_RECOVERY') {

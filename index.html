@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#004440">
+<meta name="theme-color" content="#111311">
 <title>Evenly</title>
+<script>document.documentElement.dataset.theme=localStorage.getItem('theme')||'light'</script>
 <link rel="icon" type="image/png" href="logo.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="shell">
-  <!-- Top Bar -->
   <header class="topbar">
     <div class="brand-wrap" id="brandHome" role="button" tabindex="0" title="Go to Groups">
       <svg class="logo-svg" viewBox="0 0 64 64" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -25,12 +25,10 @@
         <button id="toggleSearch" class="pill-ico" type="button" title="Search" aria-label="Search">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         </button>
-        <button id="copy" class="pill-ico" type="button" title="Copy invite code" aria-label="Copy invite code">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
-        </button>
       </div>
       <div class="pill-bar">
-        <button id="logout" class="logout-pill" type="button" hidden>Log out</button>
+        <button id="themeToggle" class="pill-ico" type="button" title="Toggle theme" aria-label="Toggle theme">◐</button>
+        <button id="logoutBtn" class="logout-letter" type="button" title="Log out options" aria-label="Log out" hidden>L</button>
         <span id="userDot" class="avatar-dot" hidden aria-hidden="true"></span>
       </div>
     </div>
@@ -40,13 +38,12 @@
     <p id="loading" class="status" role="status">Loading…</p>
     <p id="msg" class="toast" role="alert"></p>
 
-    <!-- Auth View -->
     <form id="auth" class="surface-card stack narrow" hidden>
       <h2>Welcome to Evenly</h2>
       <p class="mute">Split group expenses cleanly and settle up fast.</p>
       <input id="email" type="email" placeholder="Email address" autocomplete="email" required>
       <input id="password" type="password" placeholder="Password" autocomplete="current-password">
-      <button class="btn-teal full">Log in</button>
+      <button class="btn-solid full">Log in</button>
       <div class="row gap">
         <button type="button" id="signup" class="btn-soft flex1">Create account</button>
         <button type="button" id="forgot" class="btn-soft flex1">Forgot password?</button>
@@ -54,17 +51,14 @@
       <small class="mute">New passwords need 8+ characters with a letter and a number.</small>
     </form>
 
-    <!-- Reset Password View -->
     <form id="reset" class="surface-card stack narrow" hidden>
       <h2>Set a new password</h2>
       <input id="newpass" type="password" placeholder="New password" autocomplete="new-password" required>
       <input id="newpass2" type="password" placeholder="Confirm password" autocomplete="new-password" required>
-      <button class="btn-teal full">Update password</button>
+      <button class="btn-solid full">Update password</button>
     </form>
 
-    <!-- App -->
     <div id="app" hidden>
-      <!-- 1. Groups Hub -->
       <section id="viewGroupsHub" class="stack">
         <div class="hub-top">
           <div>
@@ -72,7 +66,7 @@
             <p class="mute">Pick a group or start a new one</p>
           </div>
           <div class="row gap">
-            <button id="hubOpenCreate" class="btn-teal" type="button">＋ Create</button>
+            <button id="hubOpenCreate" class="btn-solid" type="button">＋ Create</button>
             <button id="hubOpenJoin" class="btn-soft" type="button">Join code</button>
           </div>
         </div>
@@ -83,7 +77,7 @@
             <input id="gname" placeholder="Group name (e.g., Weekend Trip)" maxlength="60" required>
             <input id="dname" placeholder="Your name (e.g., Ayush)" maxlength="40" required>
             <div class="row gap">
-              <button class="btn-teal flex1">Create</button>
+              <button class="btn-solid flex1">Create</button>
               <button type="button" class="btn-soft cancel-panel">Cancel</button>
             </div>
           </form>
@@ -92,7 +86,7 @@
             <input id="code" placeholder="Invite code" required>
             <input id="jname" placeholder="Your name" maxlength="40" required>
             <div class="row gap">
-              <button class="btn-teal flex1">Join</button>
+              <button class="btn-solid flex1">Join</button>
               <button type="button" class="btn-soft cancel-panel">Cancel</button>
             </div>
           </form>
@@ -105,26 +99,21 @@
         <div id="groupsGrid" class="groups-grid"></div>
       </section>
 
-      <!-- 2. Active Group View -->
       <section id="viewActiveGroup" class="dashboard-grid" hidden>
-        <!-- Left Column: Hero Balance + Quick Actions + Members -->
         <div class="col-left">
-          <!-- Group Switcher Chips -->
           <div id="groupChips" class="icon-strip" aria-label="Groups"></div>
 
-          <!-- Hero Card (N26 style) -->
           <div class="hero-card">
             <div class="hero-top">
               <div>
                 <div id="activeGroupName" class="hero-label">Group</div>
                 <div id="total" class="hero-amount">NPR 0.00</div>
-                <div id="mine" class="hero-sub">Settled</div>
+                <div id="mine" class="hero-sub">Current total · Settled</div>
               </div>
               <button id="backToGroups" class="card-pill" type="button">← Groups</button>
             </div>
           </div>
 
-          <!-- 4 Circular Quick Actions -->
           <div class="quick-actions">
             <button id="qaAdd" class="qa-item" type="button">
               <span class="qa-circle">＋</span>
@@ -135,32 +124,29 @@
               <span class="qa-label">Settle</span>
             </button>
             <button id="qaMembers" class="qa-item" type="button">
-              <span class="qa-circle">👥</span>
+              <span class="qa-circle">M</span>
               <span class="qa-label">Members</span>
             </button>
             <button id="qaCopy" class="qa-item" type="button">
-              <span class="qa-circle">⋯</span>
+              <span class="qa-circle">C</span>
               <span class="qa-label">Invite</span>
             </button>
           </div>
 
-          <!-- Settle Plan Card -->
           <div id="quickSettleWrap" class="surface-card stack-sm" hidden>
             <div class="row between">
               <h3 class="sec-h">Quick Settle</h3>
-              <span class="badge-green">Plan</span>
+              <span class="badge-pill">Plan</span>
             </div>
             <ul id="suggest" class="clean-list"></ul>
           </div>
 
-          <!-- Members Card -->
           <div id="membersSection" class="surface-card stack-sm">
             <h3 class="sec-h">Members</h3>
             <div id="memberStrip" class="member-grid"></div>
           </div>
         </div>
 
-        <!-- Right Column: Transactions Sheet -->
         <div class="col-right">
           <div class="tx-sheet">
             <div class="row between tx-sheet-head">
@@ -183,13 +169,17 @@
     </div>
   </main>
 
-  <!-- Scroll-Adaptive Floating Add Button -->
+  <!-- Code FAB above Add FAB on bottom-right -->
+  <button id="codeFab" class="code-fab" type="button" title="View & copy group code" hidden>
+    <span>⧉</span>
+    <span id="codeFabText">Code</span>
+  </button>
+
   <button id="fab" class="fab expanded" type="button" hidden>
     <span class="fab-icon">＋</span>
     <span class="fab-text">Add</span>
   </button>
 
-  <!-- Floating Bottom Pill Nav (Mobile) -->
   <nav id="bottomNav" class="bottom-pill" hidden>
     <button type="button" class="nav-btn active" data-nav="home">
       <span class="nav-ico">⌂</span>
@@ -200,7 +190,7 @@
       <span>Settle</span>
     </button>
     <button type="button" class="nav-btn" data-nav="members">
-      <span class="nav-ico">👥</span>
+      <span class="nav-ico">M</span>
       <span>Members</span>
     </button>
     <button type="button" class="nav-btn" data-nav="groups">
@@ -248,8 +238,39 @@
     </fieldset>
 
     <p id="experr" class="bad-text" role="alert"></p>
-    <button class="btn-teal full" id="save">Save entry</button>
+    <button class="btn-solid full" id="save">Save entry</button>
   </form>
+</dialog>
+
+<!-- Group Invite Code Pop-up -->
+<dialog id="codeDlg">
+  <div class="stack">
+    <div class="row between">
+      <h3>Group Invite Code</h3>
+      <button type="button" id="closeCodeDlg" class="close-btn" aria-label="Close">✕</button>
+    </div>
+    <p class="mute">Share this code so members can join your group.</p>
+    <div class="code-box" id="codeModalValue">—</div>
+    <div class="row gap">
+      <button type="button" id="modalCopyBtn" class="btn-solid flex1">Copy code</button>
+      <button type="button" id="modalDoneBtn" class="btn-soft">Done</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Logout Confirmation Pop-up -->
+<dialog id="logoutDlg">
+  <div class="stack">
+    <div class="row between">
+      <h3>Log out?</h3>
+      <button type="button" id="closeLogoutDlg" class="close-btn" aria-label="Close">✕</button>
+    </div>
+    <p class="mute">Are you sure you want to log out of Evenly?</p>
+    <div class="row gap">
+      <button type="button" id="confirmLogout" class="btn-solid flex1">Log out</button>
+      <button type="button" id="cancelLogout" class="btn-soft flex1">Stay logged in</button>
+    </div>
+  </div>
 </dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
