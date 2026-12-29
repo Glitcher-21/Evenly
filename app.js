@@ -443,7 +443,16 @@ function init() {
     $('loading').hidden = true;
     return msg('Could not load Supabase. Check your connection.');
   }
-  db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: true,
+    storage: window.localStorage,
+    storageKey: 'badfad-auth-session'
+  }
+});
+
   if (hash.get('error_description')) msg(hash.get('error_description'));
 
   onSubmit('auth', async () => {
