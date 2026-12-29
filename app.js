@@ -57,13 +57,15 @@ let members = [];
 let items = [];
 let loadSeq = 0;
 
-// Profile picture cache
+// Profile picture state
 let profileByUser = {};
+let myInitial = 'U';
 
 let lastScrollY = window.scrollY;
 
 window.addEventListener('scroll', () => {
   const fab = $('fab');
+
   if (!fab || fab.hidden) return;
 
   if (window.scrollY > lastScrollY && window.scrollY > 80) {
@@ -93,183 +95,9 @@ async function run(btn, fn) {
   }
 }
 
-// ----------------------------------------
-// PROFILE PICTURES
-// ----------------------------------------
-
-// Convert HEIC / HEIF images to JPEG before uploading
-async function prepareAvatarImage(file) {
-  if (!file) throw Error('Please select an image.');
-
-  const isHeic =
-    /image\/hei[cf]/i.test(file.type) ||
-    /\.(heic|heif)$/i.test(file.name);
-
-  let output = file;
-
-  if (isHeic) {
-    if (typeof window.heic2any !== 'function') {
-      throw Error(
-        'Image converter failed to load. Please refresh and try again.'
-      );
-    }
-
-    const converted = await window.heic2any({
-      blob: file,
-      toType: 'image/jpeg',
-      quality: 0.88
-    });
-
-    const blob = Array.isArray(converted)
-      ? converted[0]
-      : converted;
-
-    output = new File(
-      [blob],
-      file.name.replace(/\.(heic|heif)$/i, '.jpg'),
-      {
-        type: 'image/jpeg',
-        lastModified: Date.now()
-      }
-    );
-  }
-
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(output.type)) {
-    throw Error('Please select a JPEG, PNG, WebP or HEIC image.');
-  }
-
-  if (output.size > 5 * 1024 * 1024) {
-    throw Error('Image must be smaller than 5 MB.');
-  }
-
-  return output;
-}
-
-// Display the current user's avatar in the header
-function updateHeaderAvatar(url) {
-  const avatar = $('userDot');
-  if (!avatar) return;
-
-  avatar.replaceChildren();
-
-  if (url) {
-    const img = document.createElement('img');
-    img.src = url;
-    img.alt = 'Profile picture';
-
-    img.onerror = () => {
-      img.remove();
-      avatar.textContent = (me || 'U').charAt(0).toUpperCase();
-    };
-
-    avatar.append(img);
-  } else {
-    avatar.textContent = 'U';
-  }
-}
-
-// Create a group member avatar
-function createMemberAvatar(userId, displayName) {
-  const profile = profileByUser[userId];
-  const url = profile?.avatar_url;
-  const initial = (displayName || 'M').charAt(0).toUpperCase();
-
-  const avatar = el('div', url ? null : initial, 'avatar');
-
-  if (url) {
-    const img = document.createElement('img');
-
-    img.src = url;
-    img.alt = `${displayName} profile picture`;
-    img.loading = 'lazy';
-
-    img.onerror = () => {
-      img.remove();
-      avatar.textContent = initial;
-    };
-
-    avatar.append(img);
-  }
-
-  return avatar;
-}
-
-// Load current user's profile
-async function loadMyProfile() {
-  const profile = ok(
-    await db.from('profiles')
-      .select('avatar_url')
-      .eq('user_id', me)
-      .maybeSingle()
-  );
-
-  profileByUser[me] = profile || {};
-  updateHeaderAvatar(profile?.avatar_url);
-}
-
-// Upload or replace profile picture
-async function uploadAvatar(file) {
-  const image = await prepareAvatarImage(file);
-
-  const extension = {
-    'image/jpeg': 'jpg',
-    'image/png': 'png',
-    'image/webp': 'webp'
-  }[image.type];
-
-  const path = `${me}/profile.${extension}`;
-
-  // Upload to Supabase Storage
-  ok(await db.storage
-    .from('avatars')
-    .upload(path, image, {
-      upsert: true,
-      contentType: image.type,
-      cacheControl: '3600'
-    })
-  );
-
-  // Generate public URL
-  const { data } = db.storage
-    .from('avatars')
-    .getPublicUrl(path);
-
-  const avatarUrl = data.publicUrl + '?v=' + Date.now();
-
-  // Save URL in profiles table
-  ok(await db.from('profiles').upsert({
-    user_id: me,
-    avatar_url: avatarUrl,
-    updated_at: new Date().toISOString()
-  }));
-
-  // Update local cache
-  profileByUser[me] = {
-    avatar_url: avatarUrl
-  };
-
-  // Update header immediately
-  updateHeaderAvatar(avatarUrl);
-
-  // Refresh group member avatars
-  if (gid) {
-    await loadGroup();
-  }
-
-  msg('Profile picture updated successfully!');
-}
-
-// ----------------------------------------
-// GENERAL APP FUNCTIONS
-// ----------------------------------------
-
 const onSubmit = (id, fn) => $(id).onsubmit = e => {
   e.preventDefault();
-
-  run(
-    e.target.querySelector('button:not([type="button"])'),
-    fn
-  );
+  run(e.target.querySelector('button:not([type="button"])'), fn);
 };
 
 const show = view => {
@@ -286,7 +114,6 @@ const show = view => {
   $('bottomNav').hidden = !activeGroup;
   $('fab').hidden = !activeGroup;
   $('codeFab').hidden = !activeGroup;
-
   $('loading').hidden = true;
 };
 
@@ -303,22 +130,170 @@ const name = id =>
 
 const shortName = id => id === me ? 'You' : name(id);
 
-// ----------------------------------------
-// AUTHENTICATION
-// ----------------------------------------
+
+/* =========================================
+   PROFILE PICTURE FUNCTIONS
+========================================= */
+
+async function prepareAvatarImage(file) {
+  if (!file) throw Error('Choose an image first.');
+
+  let image = file;
+
+  const isHeic =
+    file.type === 'image/heic' ||
+    file.type === 'image/heif' ||
+    /\.(heic|heif)$/i.test(file.name);
+
+  if (isHeic) {
+    if (!window.heic2any) {
+      throw Error('HEIC converter could not load. Try a JPG or PNG image.');
+    }
+
+    const converted = await window.heic2any({
+      blob: file,
+      toType: 'image/jpeg',
+      quality: 0.85
+    });
+
+    image = Array.isArray(converted) ? converted[0] : converted;
+  }
+
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(image.type)) {
+    throw Error('Use a JPG, PNG, or WebP image.');
+  }
+
+  if (image.size > 5 * 1024 * 1024) {
+    throw Error('Image must be smaller than 5 MB.');
+  }
+
+  return image;
+}
+
+function updateHeaderAvatar(url) {
+  const button = $('userDot');
+
+  if (!button) return;
+
+  button.replaceChildren();
+
+  if (url) {
+    const img = document.createElement('img');
+
+    img.src = url;
+    img.alt = 'Profile picture';
+
+    img.onerror = () => {
+      button.replaceChildren();
+      button.textContent = myInitial;
+    };
+
+    button.append(img);
+  } else {
+    button.textContent = myInitial;
+  }
+}
+
+function createMemberAvatar(userId, displayName) {
+  const initial = (displayName || 'U').charAt(0).toUpperCase();
+  const avatar = el('div', initial, 'avatar');
+  const url = profileByUser[userId];
+
+  if (url) {
+    const img = document.createElement('img');
+
+    img.src = url;
+    img.alt = displayName + ' profile picture';
+
+    img.onerror = () => {
+      avatar.replaceChildren();
+      avatar.textContent = initial;
+    };
+
+    avatar.replaceChildren(img);
+  }
+
+  return avatar;
+}
+
+async function loadMyProfile() {
+  if (!me) return;
+
+  const profile = ok(
+    await db.from('profiles')
+      .select('avatar_url')
+      .eq('user_id', me)
+      .maybeSingle()
+  );
+
+  profileByUser[me] = profile?.avatar_url || null;
+  updateHeaderAvatar(profileByUser[me]);
+}
+
+async function uploadAvatar(file) {
+  if (!me || !file) return;
+
+  const image = await prepareAvatarImage(file);
+
+  const extension = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp'
+  }[image.type];
+
+  const path = `${me}/profile.${extension}`;
+
+  const uploaded = ok(
+    await db.storage
+      .from('avatars')
+      .upload(path, image, {
+        upsert: true,
+        contentType: image.type,
+        cacheControl: '3600'
+      })
+  );
+
+  const { data } = db.storage
+    .from('avatars')
+    .getPublicUrl(uploaded.path);
+
+  const avatarUrl = `${data.publicUrl}?v=${Date.now()}`;
+
+  ok(
+    await db.from('profiles').upsert({
+      user_id: me,
+      avatar_url: avatarUrl,
+      updated_at: new Date().toISOString()
+    }, {
+      onConflict: 'user_id'
+    })
+  );
+
+  profileByUser[me] = avatarUrl;
+  updateHeaderAvatar(avatarUrl);
+
+  if (gid) {
+    await loadGroup();
+  }
+
+  msg('Profile picture updated!');
+}
+
+
+/* =========================================
+   AUTHENTICATION
+========================================= */
 
 function route(session) {
-  if (recovering && session) {
-    return show('reset');
-  }
+  if (recovering && session) return show('reset');
 
   if (!session) {
     me = gid = null;
-
+    myInitial = 'U';
+    profileByUser = {};
     groups = [];
     members = [];
     items = [];
-    profileByUser = {};
 
     updateHeaderAvatar(null);
 
@@ -340,6 +315,7 @@ function route(session) {
   if (me === session.user.id) return;
 
   me = session.user.id;
+  myInitial = (session.user.email || 'U').charAt(0).toUpperCase();
   profileByUser = {};
 
   updateHeaderAvatar(null);
@@ -350,10 +326,6 @@ function route(session) {
     await loadGroups();
   });
 }
-
-// ----------------------------------------
-// GROUPS
-// ----------------------------------------
 
 async function loadGroups(pick) {
   groups = ok(
@@ -377,53 +349,46 @@ async function loadGroups(pick) {
 
 function renderGroupsHub() {
   gid = null;
-
   localStorage.removeItem('group');
-
   show('app');
 
   $('topGroupPill').hidden = true;
   $('bottomNav').hidden = true;
   $('fab').hidden = true;
   $('codeFab').hidden = true;
-
   $('viewGroupsHub').hidden = false;
   $('viewActiveGroup').hidden = true;
 
   $('groupsListEmpty').hidden = groups.length > 0;
 
-  $('groupsGrid').replaceChildren(
-    ...groups.map(g => {
-      const card = el('div', null, 'group-card');
-      const top = el('div');
+  $('groupsGrid').replaceChildren(...groups.map(g => {
+    const card = el('div', null, 'group-card');
+    const top = el('div');
 
-      top.append(
-        el('h3', g.name),
-        el('p', `Invite code: ${g.code}`, 'mute')
-      );
+    top.append(
+      el('h3', g.name),
+      el('p', `Invite code: ${g.code}`, 'mute')
+    );
 
-      card.append(
-        top,
-        el('span', 'Open group →', 'group-card-badge')
-      );
+    card.append(
+      top,
+      el('span', 'Open group →', 'group-card-badge')
+    );
 
-      card.onclick = () => {
-        gid = g.id;
-        run(null, loadGroup);
-      };
+    card.onclick = () => {
+      gid = g.id;
+      run(null, () => loadGroup());
+    };
 
-      return card;
-    })
-  );
+    return card;
+  }));
 }
 
 async function loadGroup() {
   const seq = ++loadSeq;
   const group = gid;
 
-  if (!group) {
-    return renderGroupsHub();
-  }
+  if (!group) return renderGroupsHub();
 
   localStorage.setItem('group', group);
 
@@ -435,29 +400,26 @@ async function loadGroup() {
     $('codeModalValue').textContent = curGroup.code;
   }
 
-  $('groupChips').replaceChildren(
-    ...groups.map(g => {
-      const btn = el(
-        'button',
-        g.name.charAt(0).toUpperCase(),
-        'g-tile' + (g.id === group ? ' active' : '')
-      );
+  $('groupChips').replaceChildren(...groups.map(g => {
+    const btn = el(
+      'button',
+      g.name.charAt(0).toUpperCase(),
+      'g-tile' + (g.id === group ? ' active' : '')
+    );
 
-      btn.type = 'button';
-      btn.title = g.name;
+    btn.type = 'button';
+    btn.title = g.name;
 
-      btn.onclick = () => {
-        if (g.id !== gid) {
-          gid = g.id;
-          run(null, loadGroup);
-        }
-      };
+    btn.onclick = () => {
+      if (g.id !== gid) {
+        gid = g.id;
+        run(null, loadGroup);
+      }
+    };
 
-      return btn;
-    })
-  );
+    return btn;
+  }));
 
-  // Load group members
   const people = ok(
     await db.from('members')
       .select('user_id,name')
@@ -465,22 +427,6 @@ async function loadGroup() {
       .order('created_at')
   );
 
-  // Load profile pictures for group members
-  const userIds = people.map(p => p.user_id);
-
-  if (userIds.length) {
-    const profiles = ok(
-      await db.from('profiles')
-        .select('user_id,avatar_url')
-        .in('user_id', userIds)
-    );
-
-    profiles.forEach(profile => {
-      profileByUser[profile.user_id] = profile;
-    });
-  }
-
-  // Load expenses
   const rows = [];
 
   for (let i = 0; ; i += 1000) {
@@ -505,9 +451,28 @@ async function loadGroup() {
   members = people;
   items = rows;
 
+  // Load profile pictures for all members in this group
+  const userIds = members.map(m => m.user_id);
+
+  if (userIds.length) {
+    const profiles = ok(
+      await db.from('profiles')
+        .select('user_id, avatar_url')
+        .in('user_id', userIds)
+    );
+
+    if (seq !== loadSeq || group !== gid) return;
+
+    profileByUser = {
+      ...profileByUser,
+      ...Object.fromEntries(
+        profiles.map(p => [p.user_id, p.avatar_url])
+      )
+    };
+  }
+
   $('viewGroupsHub').hidden = true;
   $('viewActiveGroup').hidden = false;
-
   $('topGroupPill').hidden = false;
   $('bottomNav').hidden = false;
   $('fab').hidden = false;
@@ -516,9 +481,10 @@ async function loadGroup() {
   render();
 }
 
-// ----------------------------------------
-// BALANCES AND SETTLEMENTS
-// ----------------------------------------
+
+/* =========================================
+   BALANCES AND SETTLEMENTS
+========================================= */
 
 function balances() {
   const b = Object.fromEntries(
@@ -537,11 +503,9 @@ function balances() {
 }
 
 const status = c =>
-  c > 0
-    ? 'Gets back ' + money(c)
-    : c < 0
-      ? 'You owe ' + money(-c)
-      : 'Current total · Settled';
+  c > 0 ? 'Gets back ' + money(c) :
+  c < 0 ? 'You owe ' + money(-c) :
+  'Current total · Settled';
 
 function buildPlan(b) {
   const owe = [];
@@ -574,9 +538,10 @@ function buildPlan(b) {
   return plan;
 }
 
-// ----------------------------------------
-// RENDER GROUP
-// ----------------------------------------
+
+/* =========================================
+   MAIN RENDER
+========================================= */
 
 function render() {
   const b = balances();
@@ -592,58 +557,48 @@ function render() {
   $('mine').textContent = status(myBal);
   $('mine').className = 'hero-sub';
 
-  // Render members with their profile pictures
-  $('memberStrip').replaceChildren(
-    ...members.map(m => {
-      const bal = b[m.user_id] || 0;
-      const chip = el('div', null, 'member-chip');
+  $('memberStrip').replaceChildren(...members.map(m => {
+    const bal = b[m.user_id] || 0;
+    const chip = el('div', null, 'member-chip');
 
-      chip.append(
-        createMemberAvatar(m.user_id, m.name),
-        el('span', shortName(m.user_id), 'm-name'),
-        el(
-          'span',
-          (bal >= 0 ? '+' : '-') +
-            shortMoney(Math.abs(bal)).replace('NPR ', ''),
-          'm-bal'
-        )
-      );
+    chip.append(
+      createMemberAvatar(m.user_id, m.name),
+      el('span', shortName(m.user_id), 'm-name'),
+      el(
+        'span',
+        (bal >= 0 ? '+' : '-') +
+          shortMoney(Math.abs(bal)).replace('NPR ', ''),
+        'm-bal'
+      )
+    );
 
-      return chip;
-    })
-  );
+    return chip;
+  }));
 
   const plan = buildPlan(b);
 
   $('quickSettleWrap').hidden = !plan.length;
 
-  $('suggest').replaceChildren(
-    ...plan.map(p => {
-      const li = el('li');
+  $('suggest').replaceChildren(...plan.map(p => {
+    const li = el('li');
+    const btn = el('button', 'Settle', 'mini-settle');
 
-      const btn = el('button', 'Settle', 'mini-settle');
-      btn.type = 'button';
+    btn.type = 'button';
 
-      btn.onclick = () => {
-        openEntry(null, {
-          kind: 'settlement',
-          paid_by: p.from,
-          amount: p.amount,
-          shares: { [p.to]: p.amount }
-        });
-      };
+    btn.onclick = () => openEntry(null, {
+      kind: 'settlement',
+      paid_by: p.from,
+      amount: p.amount,
+      shares: { [p.to]: p.amount }
+    });
 
-      li.append(
-        el(
-          'span',
-          `${shortName(p.from)} → ${shortName(p.to)} ${shortMoney(p.amount)}`
-        ),
-        btn
-      );
+    li.append(
+      el('span', `${shortName(p.from)} → ${shortName(p.to)} ${shortMoney(p.amount)}`),
+      btn
+    );
 
-      return li;
-    })
-  );
+    return li;
+  }));
 
   $('qaSettle').onclick = () => {
     const myPlan = plan.find(p => p.from === me) || plan[0];
@@ -663,9 +618,10 @@ function render() {
   renderLog();
 }
 
-// ----------------------------------------
-// CLEARED TRANSACTIONS
-// ----------------------------------------
+
+/* =========================================
+   TRANSACTION CLEAR STATE
+========================================= */
 
 const stateKey = () => `evenly_clear_state_${gid}`;
 
@@ -698,7 +654,9 @@ function saveClearState(st) {
 }
 
 function getAutoClearedIds(list) {
-  const settlements = list.filter(x => x.kind === 'settlement');
+  const settlements = list.filter(
+    x => x.kind === 'settlement'
+  );
 
   if (!settlements.length) return new Set();
 
@@ -720,9 +678,11 @@ function getAutoClearedIds(list) {
   return auto;
 }
 
-// ----------------------------------------
-// TRANSACTION HISTORY
-// ----------------------------------------
+
+/* =========================================
+   TRANSACTION LOG
+   NOW WITH PROFILE PICTURES
+========================================= */
 
 function renderLog() {
   const q = $('search').value.trim().toLowerCase();
@@ -739,159 +699,163 @@ function renderLog() {
     ].join(' ').toLowerCase().includes(q)
   );
 
-  $('log').replaceChildren(
-    ...list.map(x => {
-      const isAuto = autoIds.has(x.id);
+  $('log').replaceChildren(...list.map(x => {
+    const isAuto = autoIds.has(x.id);
 
-      const isCleared = st.unchecked.has(x.id)
-        ? false
-        : (st.checked.has(x.id) || isAuto);
+    const isCleared = st.unchecked.has(x.id)
+      ? false
+      : (st.checked.has(x.id) || isAuto);
 
-      const li = el(
-        'li',
-        null,
-        'tx-item' +
-          (isCleared ? ' cleared' : '') +
-          (isAuto ? ' auto-cleared' : '')
+    const li = el(
+      'li',
+      null,
+      'tx-item' +
+      (isCleared ? ' cleared' : '') +
+      (isAuto ? ' auto-cleared' : '')
+    );
+
+    const head = el('div', null, 'tx-head');
+
+    const check = el('input');
+
+    check.type = 'checkbox';
+    check.className = 'tx-check';
+    check.checked = isCleared;
+
+    check.title = isAuto
+      ? 'Auto-cancelled by settlement (click to toggle)'
+      : 'Mark as cleared';
+
+    check.onclick = e => {
+      e.stopPropagation();
+
+      if (check.checked) {
+        st.checked.add(x.id);
+        st.unchecked.delete(x.id);
+      } else {
+        st.checked.delete(x.id);
+        st.unchecked.add(x.id);
+      }
+
+      saveClearState(st);
+      li.classList.toggle('cleared', check.checked);
+    };
+
+    const shareIds = Object.keys(x.shares);
+
+    // Show the payer's actual profile picture in the log.
+    // If no picture exists, show their initial instead.
+    const badge = createMemberAvatar(
+      x.paid_by,
+      name(x.paid_by)
+    );
+
+    badge.classList.add('tx-badge');
+
+    const title = x.kind === 'settlement'
+      ? `${shortName(x.paid_by)} paid ${shortName(shareIds[0])}`
+      : (
+        x.description ||
+        (shareIds.length === 1
+          ? `For ${name(shareIds[0])}`
+          : 'Group expense')
       );
 
-      const head = el('div', null, 'tx-head');
+    const sub = x.kind === 'settlement'
+      ? 'Settlement'
+      : `Paid by ${shortName(x.paid_by)} · ${
+          shareIds.length === 1
+            ? 'Only ' + shortName(shareIds[0])
+            : 'Split ' + shareIds.length
+        }`;
 
-      const check = el('input');
-      check.type = 'checkbox';
-      check.className = 'tx-check';
-      check.checked = isCleared;
+    const info = el('div');
 
-      check.title = isAuto
-        ? 'Auto-cancelled by settlement (click to toggle)'
-        : 'Mark as cleared';
-
-      check.onclick = e => {
-        e.stopPropagation();
-
-        if (check.checked) {
-          st.checked.add(x.id);
-          st.unchecked.delete(x.id);
-        } else {
-          st.checked.delete(x.id);
-          st.unchecked.add(x.id);
-        }
-
-        saveClearState(st);
-        li.classList.toggle('cleared', check.checked);
-      };
-
-      const shareIds = Object.keys(x.shares);
-
-      const badge = el(
+    info.append(
+      el('div', title, 'tx-title'),
+      el(
         'div',
-        x.kind === 'settlement'
-          ? '⇄'
-          : name(x.paid_by).charAt(0).toUpperCase(),
-        'tx-badge'
-      );
+        sub + (isAuto ? ' · Settled' : ''),
+        'tx-sub'
+      )
+    );
 
-      const title = x.kind === 'settlement'
-        ? `${shortName(x.paid_by)} paid ${shortName(shareIds[0])}`
-        : (
-            x.description ||
-            (shareIds.length === 1
-              ? `For ${name(shareIds[0])}`
-              : 'Group expense')
-          );
+    const leftWrap = el('div', null, 'tx-left-wrap');
 
-      const sub = x.kind === 'settlement'
-        ? 'Settlement'
-        : `Paid by ${shortName(x.paid_by)} · ${
-            shareIds.length === 1
-              ? 'Only ' + shortName(shareIds[0])
-              : 'Split ' + shareIds.length
-          }`;
+    leftWrap.append(check, badge, info);
 
-      const info = el('div');
+    const right = el('div', null, 'tx-right');
 
-      info.append(
-        el('div', title, 'tx-title'),
-        el(
-          'div',
-          sub + (isAuto ? ' · Settled' : ''),
-          'tx-sub'
-        )
-      );
+    right.append(
+      el(
+        'div',
+        shortMoney(x.amount),
+        'tx-amt' + (x.kind === 'settlement' ? ' is-settle' : '')
+      ),
+      el(
+        'div',
+        x.spent_on === today() ? 'Today' : x.spent_on,
+        'tx-date'
+      )
+    );
 
-      const leftWrap = el('div', null, 'tx-left-wrap');
-      leftWrap.append(check, badge, info);
+    head.append(leftWrap, right);
 
-      const right = el('div', null, 'tx-right');
+    const details = el('div', null, 'tx-details');
 
-      right.append(
-        el(
-          'div',
-          shortMoney(x.amount),
-          'tx-amt' + (x.kind === 'settlement' ? ' is-settle' : '')
-        ),
-        el(
-          'div',
-          x.spent_on === today() ? 'Today' : x.spent_on,
-          'tx-date'
-        )
-      );
+    details.hidden = true;
 
-      head.append(leftWrap, right);
+    details.append(
+      el('div', `Exact amount: ${money(x.amount)}`),
+      el(
+        'div',
+        `Shares: ${Object.entries(x.shares)
+          .map(([u, c]) => `${name(u)} (${money(c)})`)
+          .join(', ')}`
+      )
+    );
 
-      const details = el('div', null, 'tx-details');
-      details.hidden = true;
+    const actions = el('div', null, 'tx-actions');
 
-      details.append(
-        el('div', `Exact amount: ${money(x.amount)}`),
-        el(
-          'div',
-          `Shares: ${Object.entries(x.shares)
-            .map(([u, c]) => `${name(u)} (${money(c)})`)
-            .join(', ')}`
-        )
-      );
+    const edit = el('button', 'Edit');
 
-      const actions = el('div', null, 'tx-actions');
+    edit.type = 'button';
 
-      const edit = el('button', 'Edit');
-      edit.type = 'button';
+    edit.onclick = e => {
+      e.stopPropagation();
+      openEntry(x);
+    };
 
-      edit.onclick = e => {
-        e.stopPropagation();
-        openEntry(x);
-      };
+    const del = el('button', 'Delete', 'del');
 
-      const del = el('button', 'Delete', 'del');
-      del.type = 'button';
+    del.type = 'button';
 
-      del.onclick = e => {
-        e.stopPropagation();
+    del.onclick = e => {
+      e.stopPropagation();
 
-        if (confirm('Delete this entry?')) {
-          run(del, async () => {
-            ok(await db.rpc('delete_expense', {
-              p_id: x.id,
-              p_version: x.version
-            }));
+      if (confirm('Delete this entry?')) {
+        run(del, async () => {
+          ok(await db.rpc('delete_expense', {
+            p_id: x.id,
+            p_version: x.version
+          }));
 
-            await loadGroup();
-          });
-        }
-      };
+          await loadGroup();
+        });
+      }
+    };
 
-      actions.append(edit, del);
-      details.append(actions);
+    actions.append(edit, del);
+    details.append(actions);
 
-      head.onclick = () => {
-        details.hidden = !details.hidden;
-      };
+    head.onclick = () => {
+      details.hidden = !details.hidden;
+    };
 
-      li.append(head, details);
+    li.append(head, details);
 
-      return li;
-    })
-  );
+    return li;
+  }));
 
   if (!list.length) {
     $('log').append(
@@ -906,9 +870,10 @@ function renderLog() {
   }
 }
 
-// ----------------------------------------
-// EXPENSE FORM
-// ----------------------------------------
+
+/* =========================================
+   EXPENSE SPLITTING
+========================================= */
 
 function setSplitMode(mode, preselected) {
   splitMode = mode;
@@ -916,7 +881,6 @@ function setSplitMode(mode, preselected) {
   const settle = $('kind').value === 'settlement';
 
   $('splitModeWrap').hidden = settle;
-
   $('modeEqual').classList.toggle('active', mode === 'equal');
   $('modeSingle').classList.toggle('active', mode === 'single');
 
@@ -929,34 +893,28 @@ function drawParts(selected) {
 
   $('partsLabel').textContent = settle
     ? 'Paid to'
-    : (isSingle
-        ? 'Who was this expense for?'
-        : 'Split equally between');
+    : (isSingle ? 'Who was this expense for?' : 'Split equally between');
 
   const sel = selected || (
-    isSingle
-      ? []
-      : members.map(m => m.user_id)
+    isSingle ? [] : members.map(m => m.user_id)
   );
 
-  $('parts').replaceChildren(
-    ...members.map(m => {
-      const label = el('label');
-      const input = el('input');
+  $('parts').replaceChildren(...members.map(m => {
+    const label = el('label');
+    const input = el('input');
 
-      input.type = isSingle ? 'radio' : 'checkbox';
-      input.name = 'part';
-      input.value = m.user_id;
-      input.checked = sel.includes(m.user_id);
+    input.type = isSingle ? 'radio' : 'checkbox';
+    input.name = 'part';
+    input.value = m.user_id;
+    input.checked = sel.includes(m.user_id);
 
-      label.append(
-        input,
-        m.name + (m.user_id === me ? ' (You)' : '')
-      );
+    label.append(
+      input,
+      m.name + (m.user_id === me ? ' (You)' : '')
+    );
 
-      return label;
-    })
-  );
+    return label;
+  }));
 }
 
 function openEntry(entry, preset) {
@@ -967,11 +925,7 @@ function openEntry(entry, preset) {
 
   $('expTitle').textContent = entry ? 'Edit entry' : 'Add expense';
   $('kind').value = x.kind || 'expense';
-
-  $('amount').value = x.amount
-    ? (x.amount / 100).toFixed(2)
-    : '';
-
+  $('amount').value = x.amount ? (x.amount / 100).toFixed(2) : '';
   $('desc').value = x.description || '';
 
   $('payer').replaceChildren(
@@ -994,9 +948,7 @@ function openEntry(entry, preset) {
     shareKeys &&
     shareKeys.length === 1 &&
     $('kind').value === 'expense'
-  )
-    ? 'single'
-    : 'equal';
+  ) ? 'single' : 'equal';
 
   setSplitMode(
     detectedMode,
@@ -1058,12 +1010,14 @@ async function saveEntry() {
   await loadGroup();
 }
 
-// ----------------------------------------
-// INVITATION CODE
-// ----------------------------------------
+
+/* =========================================
+   GROUP INVITE
+========================================= */
 
 function openCodeModal() {
   const curGroup = groups.find(g => g.id === gid);
+
   if (!curGroup) return;
 
   $('codeModalValue').textContent = curGroup.code;
@@ -1072,72 +1026,59 @@ function openCodeModal() {
 
 async function copyCode() {
   const curGroup = groups.find(g => g.id === gid);
+
   if (!curGroup) return;
 
   await navigator.clipboard.writeText(curGroup.code);
-
   msg('Invite code copied: ' + curGroup.code);
 }
 
-// ----------------------------------------
-// INITIALIZATION
-// ----------------------------------------
+
+/* =========================================
+   INITIALIZATION
+========================================= */
 
 function init() {
   $('themeToggle').onclick = () => {
-    const next =
-      document.documentElement.dataset.theme === 'dark'
-        ? 'light'
-        : 'dark';
+    const next = document.documentElement.dataset.theme === 'dark'
+      ? 'light'
+      : 'dark';
 
     document.documentElement.dataset.theme = next;
     localStorage.setItem('theme', next);
   };
 
-  if (
-    !window.supabase ||
-    SUPABASE_URL.startsWith('YOUR_')
-  ) {
+  if (!window.supabase || SUPABASE_URL.startsWith('YOUR_')) {
     $('loading').hidden = true;
     return msg('Could not load Supabase. Check your connection.');
   }
 
   db = window.supabase.createClient(
     SUPABASE_URL,
-    SUPABASE_ANON_KEY,
-    {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: true,
-        storage: window.localStorage,
-        storageKey: 'badfad-auth-session'
-      }
-    }
+    SUPABASE_ANON_KEY
   );
 
-  // Profile picture controls
+  // Profile picture upload
   $('userDot').onclick = () => {
     $('avatarInput').click();
   };
 
-  $('avatarInput').onchange = async event => {
-    const file = event.target.files?.[0];
+  $('avatarInput').onchange = e => {
+    const file = e.target.files[0];
 
     if (!file) return;
 
-    await run($('userDot'), async () => {
+    run(null, async () => {
       await uploadAvatar(file);
     });
 
-    event.target.value = '';
+    e.target.value = '';
   };
 
   if (hash.get('error_description')) {
     msg(hash.get('error_description'));
   }
 
-  // Authentication
   onSubmit('auth', async () => {
     ok(await db.auth.signInWithPassword({
       email: $('email').value.trim(),
@@ -1189,11 +1130,9 @@ function init() {
 
     recovering = false;
     sessionStorage.removeItem('recovery');
-
     $('reset').reset();
 
     route(ok(await db.auth.getSession()).session);
-
     msg('Password updated.');
   });
 
@@ -1204,7 +1143,6 @@ function init() {
 
   $('confirmLogout').onclick = e => run(e.target, async () => {
     $('logoutDlg').close();
-
     recovering = false;
     sessionStorage.removeItem('recovery');
 
@@ -1214,7 +1152,6 @@ function init() {
   // Code modal
   $('codeFab').onclick = openCodeModal;
   $('qaCopy').onclick = openCodeModal;
-
   $('closeCodeDlg').onclick = () => $('codeDlg').close();
   $('modalDoneBtn').onclick = () => $('codeDlg').close();
 
@@ -1223,7 +1160,6 @@ function init() {
     $('codeDlg').close();
   });
 
-  // Group creation and joining
   $('hubOpenCreate').onclick = () => {
     $('groupActionsPanel').hidden = false;
     $('gname').focus();
@@ -1266,12 +1202,11 @@ function init() {
 
   onSubmit('expForm', saveEntry);
 
-  // Navigation
   $('brandHome').onclick = () => {
     if (me) renderGroupsHub();
   };
 
-  $('backToGroups').onclick = renderGroupsHub;
+  $('backToGroups').onclick = () => renderGroupsHub();
 
   $('toggleSearch').onclick = () => {
     $('searchWrap').hidden = !$('searchWrap').hidden;
@@ -1287,23 +1222,16 @@ function init() {
 
   $('qaAdd').onclick = () => openEntry();
   $('fab').onclick = () => openEntry();
-
   $('cancel').onclick = () => $('expDlg').close();
 
-  // Expense form controls
   $('kind').onchange = () => {
     setSplitMode(
-      $('kind').value === 'expense'
-        ? 'equal'
-        : 'single'
+      $('kind').value === 'expense' ? 'equal' : 'single'
     );
   };
 
   $('modeEqual').onclick = () => {
-    setSplitMode(
-      'equal',
-      members.map(m => m.user_id)
-    );
+    setSplitMode('equal', members.map(m => m.user_id));
   };
 
   $('modeSingle').onclick = () => {
@@ -1311,10 +1239,7 @@ function init() {
       m => m.user_id !== $('payer').value
     )?.user_id;
 
-    setSplitMode(
-      'single',
-      other ? [other] : []
-    );
+    setSplitMode('single', other ? [other] : []);
   };
 
   $('search').oninput = renderLog;
@@ -1358,7 +1283,6 @@ function init() {
     };
   });
 
-  // Refresh group when returning to the app
   window.addEventListener('focus', () => {
     if (
       me &&
@@ -1369,7 +1293,6 @@ function init() {
     }
   });
 
-  // Supabase authentication state
   db.auth.onAuthStateChange((event, session) => {
     if (event === 'PASSWORD_RECOVERY') {
       recovering = true;
