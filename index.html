@@ -50,9 +50,13 @@ if ("serviceWorker" in navigator) {
       <div class="pill-bar">
         <button id="themeToggle" class="pill-ico" type="button" title="Toggle theme" aria-label="Toggle theme">◐</button>
         <button id="logoutBtn" class="logout-letter" type="button" title="Log out options" aria-label="Log out" hidden>L</button>
-        <span id="userDot" class="avatar-dot" hidden aria-hidden="true"></span>
+       <button id="userDot" class="avatar-dot" type="button"
+        title="Change profile picture" aria-label="Change profile picture" hidden>
+  U
+</button>
+<input id="avatarInput" type="file" accept="image/*,.heic,.heif" hidden>
       </div>
-    </div>
+    </div>  
   </header>
 
   <main>
@@ -295,6 +299,7 @@ if ("serviceWorker" in navigator) {
 </dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
